@@ -1,24 +1,49 @@
 "use client";
 import { useEffect, useRef } from "react";
-import { Html5Qrcode, Html5QrcodeSupportedFormats as F } from "html5-qrcode";
+import { BarcodeDetector } from "barcode-detector/ponyfill";
 
 export default function Scanner({ onRead, onError }: { onRead: (t: string) => void; onError: (m: string) => void }) {
-  const done = useRef(false);
+  const video = useRef<HTMLVideoElement>(null);
   useEffect(() => {
-    done.current = false;
-    const s = new Html5Qrcode("scan", {
-      formatsToSupport: [F.EAN_13, F.EAN_8, F.UPC_A, F.QR_CODE],
-      useBarCodeDetectorIfSupported: true,
-      verbose: false,
-    });
-    const started = s.start({ facingMode: "environment" }, {
-      fps: 10,
-      qrbox: (w: number, h: number) => ({ width: Math.floor(w * 0.9), height: Math.floor(h * 0.6) }),
-      videoConstraints: { facingMode: "environment", width: { ideal: 1920 }, height: { ideal: 1080 } },
-    }, t => { if (!done.current) { done.current = true; onRead(t); } }, undefined)
-      .then(() => true)
-      .catch(() => { onError("Caméra refusée ou indisponible. Autorisez-la ou saisissez à la main."); return false; });
-    return () => { started.then(ok => { if (ok) s.stop().then(() => s.clear()); }); };
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    let stream: MediaStream | undefined;
+    const detector = new BarcodeDetector({ formats: ["ean_13", "ean_8", "upc_a", "qr_code"] });
+    const stop = () => { stopped = true; clearTimeout(timer); stream?.getTracks().forEach(t => t.stop()); };
+
+    async function scan() {
+      if (stopped) return;
+      try {
+        const v = video.current!;
+        // détecte sur l'image complète de la caméra, pas sur la version affichée
+        const [code] = v.readyState >= 2 ? await detector.detect(v) : [];
+        if (stopped) return;
+        if (code) { stop(); onRead(code.rawValue); return; }
+      } catch (e) {
+        console.error("Détection impossible", e);
+        if (!stopped) onError("Lecteur de codes-barres indisponible. Vérifiez la connexion ou saisissez à la main.");
+        return;
+      }
+      timer = setTimeout(scan, 150);
+    }
+
+    (async () => {
+      try {
+        const s = await navigator.mediaDevices.getUserMedia({
+          audio: false,
+          video: { facingMode: "environment", width: { ideal: 1920 }, height: { ideal: 1080 } },
+        });
+        if (stopped) { s.getTracks().forEach(t => t.stop()); return; }
+        stream = s;
+        video.current!.srcObject = s;
+        await video.current!.play();
+        scan();
+      } catch {
+        if (!stopped) onError("Caméra refusée ou indisponible. Autorisez-la ou saisissez à la main.");
+      }
+    })();
+
+    return stop;
   }, []);
-  return <div id="scan" className="panel overflow-hidden" />;
+  return <div className="panel overflow-hidden"><video ref={video} muted playsInline className="block w-full" /></div>;
 }
