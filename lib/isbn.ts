@@ -1,5 +1,5 @@
 export async function lookupIsbn(isbn: string) {
-  const g = await fetch(`https://www.googleapis.com/books/v1/volumes?q=isbn:${isbn}`).then(r => r.json()).catch(() => null);
+    const g = await fetch(`https://www.googleapis.com/books/v1/volumes?q=isbn:${isbn}&key=${process.env.NEXT_PUBLIC_GOOGLE_BOOKS_KEY}`).then(r => r.json()).catch(() => null);
   const v = g?.items?.[0]?.volumeInfo;
   if (v) return { ...splitTitle(v.title, v.subtitle), writer: v.authors?.join(", "), publisher: v.publisher,
     year: parseInt(v.publishedDate) || null, cover_url: v.imageLinks?.thumbnail?.replace("http:", "https:") };
